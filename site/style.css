@@ -320,3 +320,9 @@ details.about code { font-size: 13px; background: var(--surface-2); padding: 1px
 .slope.focus:not(.hl) line { stroke: var(--ink); }
 .legend .ring { width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid var(--ink); display: inline-block; }
 @container (max-width: 90px) { .ts-stars .stars { display: none; } .ts-num::before { content: "★ "; } .ts-info { padding: 34% 8% 8%; } }
+
+/* Albums / Songs switch, both pages */
+.pages { display: inline-flex; gap: 2px; background: var(--surface-2); border-radius: 999px; padding: 3px; flex: none; }
+.pages a { text-decoration: none; font-size: 13px; padding: 4px 12px; border-radius: 999px; color: var(--ink-2); }
+.pages a[aria-current] { background: var(--surface); color: var(--ink); font-weight: 600; box-shadow: 0 0 0 1px var(--line); }
+@media (pointer: coarse) { .pages a { padding: 8px 14px; } }

@@ -5,3 +5,5 @@ __pycache__/
 .DS_Store
 # in-progress ranking drafts from the ranking app
 data/.draft-*.json
+# songs: private playlists, the Last.fm key, listening history totals
+data/songs/.local/

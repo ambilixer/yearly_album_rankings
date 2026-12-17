@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Andy Charlie's best songs</title>
+<meta name="description" content="My favorite songs of the year, in order, from my Spotify playlist.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&display=swap">
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="songs.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230b0b0b'/%3E%3Ccircle cx='16' cy='16' r='9' fill='none' stroke='%23fff' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='2.5' fill='%23fff'/%3E%3C/svg%3E">
+</head>
+<body>
+<header class="bar">
+  <div class="wrap bar-in">
+    <nav class="pages" aria-label="Pages"><a href="index.html">Albums</a><a href="songs.html" aria-current="page">Songs</a></nav>
+    <div class="nav"></div>
+    <button class="icon-btn" id="theme" type="button" aria-label="Toggle dark mode" title="Toggle dark mode">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+    </button>
+  </div>
+</header>
+
+<main class="wrap">
+  <div class="hero songs-hero">
+    <div class="hero-top">
+      <div>
+        <p class="eyebrow">Andy Charlie's music</p>
+        <h1 id="title">Best songs</h1>
+        <p class="lede" id="lede"></p>
+        <p class="hero-links"><a id="open" target="_blank" rel="noopener" hidden>Open this playlist on Spotify</a></p>
+      </div>
+      <div class="snap-ctl" id="snap-ctl" hidden>
+        <span class="label">As of</span>
+        <button class="btn" id="snap-prev" type="button" aria-label="Earlier version">←</button>
+        <select class="select" id="snap" aria-label="Show the list as of"></select>
+        <button class="btn" id="snap-next" type="button" aria-label="Later version">→</button>
+      </div>
+    </div>
+    <div class="seg lists-seg" id="lists" role="group" aria-label="Playlist" hidden></div>
+    <p class="private-note" id="private" hidden>Only you can see this playlist. It isn't on the public site.</p>
+  </div>
+
+  <section id="songs" aria-label="Songs">
+    <div class="toolbar">
+      <input class="input" id="q" type="search" placeholder="Search track, artist, album, genre" aria-label="Search" autocomplete="off">
+      <label class="sort-ctl">Sort <select class="select" id="sort"></select></label>
+      <button class="btn" id="dir" type="button"></button>
+      <span class="count" id="count" role="status"></span>
+      <span class="grow"></span>
+      <div class="cols-wrap">
+        <button class="btn" id="cols-btn" type="button" aria-expanded="false" aria-controls="cols">Columns</button>
+        <div class="cols-pop" id="cols" hidden></div>
+      </div>
+    </div>
+    <div class="card">
+      <details class="changes" id="changes" hidden></details>
+      <div class="tbl-wrap"><table class="songs" aria-label="Songs"><thead id="head"></thead><tbody id="body"></tbody></table></div>
+    </div>
+  </section>
+
+  <details class="about">
+    <summary>About this data</summary>
+    <p><strong>The order.</strong> It's the order of my Spotify playlist. Tracks I haven't placed yet sit below the ranked ones and don't get a number.</p>
+    <p><strong>Moves.</strong> ▲/▼ appears when a track climbed or dropped more than 5 places since the previous update. It counts only tracks it passed (or that passed it) among those ranked both times, so getting nudged down by new arrivals doesn't count as a drop.</p>
+    <p id="about-plays"></p>
+    <p><strong>Where it comes from.</strong> Track names, dates and covers are from Spotify, and each track links back to it. Dates are for the version on the playlist, so a single can be dated earlier than its album. Genres are mine, with some filled in from Spotify.</p>
+  </details>
+  <p class="foot" id="foot"></p>
+</main>
+<script src="songs.js"></script>
+</body>
+</html>

@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Songs update</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Newsreader:opsz,wght@6..72,400;6..72,500&display=swap">
+<link rel="stylesheet" href="base.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="bar">
+  <div class="bar-in">
+    <div class="brand">Songs update <span id="year-label"></span></div>
+    <div class="bar-ctl">
+      <span class="status" id="status" role="status"></span>
+      <button class="btn" id="preview" type="button">Preview the page</button>
+      <button class="btn primary" id="publish" type="button">Publish to GitHub</button>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+  <p class="warn-line" id="sync" hidden></p>
+  <p class="err" id="err" role="alert" hidden></p>
+  <pre class="log" id="log" hidden></pre>
+
+  <section>
+    <h2>Playlists</h2>
+    <p class="hint">Open <a href="https://exportify.app/" target="_blank" rel="noopener">exportify.app</a> (or <a href="https://exportify.net/" target="_blank" rel="noopener">exportify.net</a>), log in with Spotify, and export each playlist. Drop each file on its playlist below. Nothing is saved until you've seen what changed.</p>
+    <div class="lists" id="lists"></div>
+    <form class="add" id="add">
+      <input id="add-name" placeholder="Name, e.g. Longlist" aria-label="Playlist name" autocomplete="off">
+      <input id="add-link" placeholder="Spotify playlist link" aria-label="Spotify playlist link" autocomplete="off">
+      <button class="btn" type="submit">Add a playlist</button>
+      <span class="hint">New playlists stay on this computer until you make them public.</span>
+    </form>
+  </section>
+
+  <section>
+    <h2>Plays</h2>
+    <div class="plays">
+      <div class="panel">
+        <h3>My plays</h3>
+        <p class="hint" id="plays-state"></p>
+        <label class="drop small" id="hist-drop">
+          <input type="file" id="hist-file" accept=".zip,.json" multiple hidden>
+          <span>Drop Spotify's listening history (.zip or .json files) here, or click to choose</span>
+        </label>
+        <p class="hint">Only the number of plays per track is published. The history itself isn't kept.</p>
+      </div>
+      <div class="panel">
+        <h3>Last.fm and covers</h3>
+        <p class="hint" id="lookup-state"></p>
+        <button class="btn" id="lookup" type="button">Look up now</button>
+        <form id="key-form" class="key-form">
+          <input id="key" type="password" aria-label="Last.fm API key" placeholder="Last.fm API key" autocomplete="off">
+          <button class="btn" type="submit">Save key</button>
+        </form>
+        <p class="hint">Optional. Last.fm only gives <a href="https://www.last.fm/api/account/create" target="_blank" rel="noopener">API keys</a> to paying (Pro) members. Covers don't need one. A key stays on this computer.</p>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Tracks</h2>
+    <p class="hint">Genres are filled in from your album rankings where the artist or album matches, then from Spotify or Last.fm. Type over any that are wrong. Your edits stick through later imports.</p>
+    <div class="tools">
+      <select id="which" aria-label="Playlist"></select>
+      <select id="need" aria-label="Show">
+        <option value="">All tracks</option>
+        <option value="genre">Missing a genre</option>
+        <option value="check">Genre not checked by me</option>
+        <option value="art">Missing a cover</option>
+      </select>
+      <input id="q" type="search" placeholder="Search" aria-label="Search tracks">
+      <span class="status" id="count"></span>
+    </div>
+    <div id="tracks"></div>
+  </section>
+</main>
+
+<dialog class="edit-dlg" id="edit" aria-labelledby="edit-h">
+  <form method="dialog" id="edit-form">
+    <h2 id="edit-h">Edit track</h2>
+    <label>Title <input name="title"></label>
+    <label>Artist <input name="artist"></label>
+    <label>Album or single <input name="album"></label>
+    <label>Release date <input name="released" placeholder="YYYY-MM-DD"></label>
+    <label>Genre <input name="genre" list="genres"></label>
+    <label>Cover image link <input name="art_url" placeholder="https://"></label>
+    <p class="err" id="edit-err" hidden></p>
+    <div class="dlg-foot"><button class="btn" value="cancel" type="button" id="edit-cancel">Cancel</button><button class="btn primary" type="submit">Save</button></div>
+  </form>
+</dialog>
+<datalist id="genres"></datalist>
+<script src="app.js"></script>
+</body>
+</html>

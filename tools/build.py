@@ -3,7 +3,8 @@
     python tools/build.py            # every year that has a rankings folder
     python tools/build.py 2026
 
-Writes site/data/<year>.json and site/data/index.json (the list of years).
+Writes site/data/<year>.json, site/data/songs-<year>.json (the songs page, see songcore.py)
+and site/data/index.json (the lists of years).
 Fails loudly if any snapshot breaks the ranking rules.
 """
 from __future__ import annotations
@@ -14,6 +15,7 @@ import sys
 from collections import defaultdict
 from datetime import datetime, timezone
 
+import songcore
 from rym import (EXCITEMENT, META, RANKINGS, ROOT, TAGS, export_paths, find_duplicates, manual_art, read_csv, read_export,
                  snapshot_paths, validate_snapshot)
 
@@ -153,7 +155,7 @@ def main(argv: list[str]) -> None:
         (OUT / f"{y}.json").write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
         print(f"{y}: {len(data['albums'])} albums, {len(data['snapshots'])} snapshots, {len(data['unrated'])} unrated")
     all_years = sorted(int(p.stem) for p in OUT.glob("[0-9][0-9][0-9][0-9].json"))
-    (OUT / "index.json").write_text(json.dumps({"years": all_years}), encoding="utf-8")
+    (OUT / "index.json").write_text(json.dumps({"years": all_years, "songs": songcore.build(OUT)}), encoding="utf-8")
 
 
 if __name__ == "__main__":

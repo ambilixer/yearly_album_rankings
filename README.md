@@ -43,6 +43,31 @@ RYM sometimes lists one album twice (same artist and title, two IDs). The app an
 
 The raw exports and `data/tags.csv` are left as they are. `build.py` refuses to build if any snapshot breaks this, has a duplicate album, or skips a rank number. GitHub Actions runs it on every push, so a bad snapshot never reaches the site.
 
+## The songs page
+
+`site/songs.html` shows my top songs of the year, in the order of a Spotify playlist. The Songs tab appears once there's a published playlist.
+
+```bash
+python tools/songs.py
+```
+
+This pulls the latest from GitHub and opens http://localhost:8778. Then:
+
+1. **Export the playlist** to CSV with [exportify.app](https://exportify.app/) or [exportify.net](https://exportify.net/) (either format works) and drop the file on its playlist. The app shows what was added and cut before saving. If only the order changed, copy the tracks in the Spotify desktop app (Ctrl+A, Ctrl+C) and paste them instead.
+2. **Set "Ranked through #"** to how far down the list is really in order. Tracks below that show without a number.
+3. **Fix genres.** They're filled in from `data/tags.csv` by album or artist, then from Spotify or Last.fm. Edited fields survive later imports.
+4. **Plays (optional).** Drop in Spotify's extended streaming history for my play counts, and save a Last.fm API key for Last.fm's numbers (keys need a paid Last.fm Pro subscription).
+5. **Preview**, then **Publish**.
+
+Each import saves the order as that day's snapshot, which is what moves, adds and cuts are worked out from. A single and its album version count as the same song.
+
+| File | Columns |
+|---|---|
+| `data/songs/<year>/lists.csv` | `key, name, spotify_id, public, ranked_through, cutoff` |
+| `data/songs/<year>/tracks.csv` | One row per track. `edited` lists the fields changed by hand |
+| `data/songs/<year>/<list>/<date>.csv` | `pos, track_id, ranked, artist, title` |
+| `data/songs/.local/` | Never committed: private playlists, the Last.fm key, play totals |
+
 ## Data files
 
 | File | Who writes it | Columns |

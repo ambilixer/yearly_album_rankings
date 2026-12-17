@@ -513,7 +513,11 @@
   async function init() {
     press("bump-scope", S.bump);
     let years = [];
-    try { years = (await (await fetch("data/index.json", { cache: "no-cache" })).json()).years; } catch (e) { /* fall through */ }
+    try {
+      const idx = await (await fetch("data/index.json", { cache: "no-cache" })).json();
+      years = idx.years;
+      $("pages").hidden = !idx.songs?.length;  // the Songs tab appears once there are songs
+    } catch (e) { /* fall through */ }
     if (!years.length) { $("lede").textContent = "No data yet. Run python tools/build.py."; return; }
     const ysel = $("year");
     ysel.replaceChildren(...years.map((y) => new Option(String(y), String(y))));
