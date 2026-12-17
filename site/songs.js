@@ -59,9 +59,7 @@
     { k: "released", label: "Released", wide: 1, desc: 1, cls: "nowrap dim2", val: (t) => t.released, cell: (t) => document.createTextNode(t.released ? fmtLong(t.released) : "") },
     { k: "length", label: "Length", wide: 1, cls: "num dim2", val: (t) => t.length, cell: (t) => document.createTextNode(t.length ? fmtLen(t.length) : "") },
     { k: "my", label: "My plays", wide: 1, desc: 1, cls: "num", val: (t) => t.my, cell: number("my") },
-    { k: "fmP", label: "Last.fm plays", wide: 1, desc: 1, cls: "num dim2", val: (t) => t.fmP, cell: number("fmP") },
-    { k: "fmL", label: "Last.fm listeners", desc: 1, cls: "num dim2", val: (t) => t.fmL, cell: number("fmL") },
-    { k: "pop", label: "Spotify popularity", desc: 1, cls: "num dim2", val: (t) => t.pop, cell: number("pop") },
+    { k: "pop", label: "Popularity", wide: 1, desc: 1, cls: "num dim2", val: (t) => t.pop, cell: number("pop") },
     { k: "label", label: "Label", cls: "dim2", val: (t) => t.label, cell: text("label") },
     { k: "added", label: "Added", desc: 1, cls: "nowrap dim2", val: (t) => t.added, cell: (t) => document.createTextNode(t.added ? fmtLong(t.added) : "") },
     { k: "on", label: "Also on", cls: "dim2", val: (t) => t.on.join(", "), has: () => S.data.lists.length > 1, cell: (t) => document.createTextNode(t.on.join(", ")) },
@@ -191,10 +189,10 @@
   // ---------- column picker ----------
   function renderCols() {
     const save = () => { store.set("songs-cols-" + layout(), JSON.stringify(S.on)); renderTable(); };
-    const items = COLS.filter((c) => !c.fixed).map((c) => {
-      const ok = hasData(c), l = h("label", ok ? "" : "off"), i = h("input"); i.type = "checkbox"; i.checked = isOn(c); i.disabled = !ok;
+    const items = COLS.filter((c) => !c.fixed && hasData(c)).map((c) => {
+      const l = h("label"), i = h("input"); i.type = "checkbox"; i.checked = isOn(c);
       i.onchange = () => { S.on[c.k] = i.checked; save(); };
-      l.append(i, document.createTextNode(c.label)); if (!ok) l.append(h("small", null, "no data yet")); return l;
+      l.append(i, document.createTextNode(c.label)); return l;
     });
     const foot = h("div", "cols-foot"), mk = (t, fn) => { const b = h("button", "linkish", t); b.type = "button"; b.onclick = () => { fn(); save(); renderCols(); }; return b; };
     foot.append(mk("Show all", () => COLS.forEach((c) => { S.on[c.k] = true; })), mk("Reset", () => { S.on = {}; }));
@@ -264,7 +262,7 @@
     const c = col(qs.get("sort")); if (c && !c.nosort) { S.sort = c.k; S.desc = qs.has("desc") ? qs.get("desc") === "1" : !!c.desc; }
     const p = $("about-plays"), bits = [];
     if (d.myPlaysAsof) bits.push(`My plays are how many times I've streamed a track on Spotify for at least 30 seconds, through ${fmtLong(d.myPlaysAsof)}.`);
-    if (d.lastfmAsof) bits.push(`Last.fm numbers cover only people who log their listening there, so they're far lower than Spotify's. Last checked ${fmtLong(d.lastfmAsof)}.`);
+    if (Object.values(d.tracks).some((t) => t.pop != null)) bits.push("Popularity is Spotify's own 0 to 100 score, based mostly on how much a track is being played lately. Spotify doesn't share actual stream counts.");
     p.hidden = !bits.length; if (bits.length) p.append(h("strong", null, "Plays. "), document.createTextNode(bits.join(" ")));
     $("foot").textContent = `Site built ${d.built.slice(0, 10)}.`;
     render();

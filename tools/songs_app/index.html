@@ -29,10 +29,21 @@
 
   <section>
     <h2>Playlists</h2>
-    <p class="hint">Open <a href="https://exportify.app/" target="_blank" rel="noopener">exportify.app</a> (or <a href="https://exportify.net/" target="_blank" rel="noopener">exportify.net</a>), log in with Spotify, and export each playlist. Drop each file on its playlist below. Nothing is saved until you've seen what changed.</p>
+    <div class="sync-bar" id="sync-bar" hidden>
+      <button class="btn primary" id="sync-all" type="button">Sync all from Spotify</button>
+      <span class="hint">Shows you what changed first. Nothing is saved until you click Save.</span>
+      <button class="linkbtn" id="key-change" type="button">Change Spotify key</button>
+    </div>
+    <form class="panel key-form" id="key-form" hidden>
+      <div><h3>Connect Spotify</h3>
+      <p class="hint">Your app's Client ID and Secret, from the <a href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener">Spotify developer dashboard</a>. They're saved only on this computer, in a file git ignores.</p></div>
+      <input id="key-id" placeholder="Client ID" aria-label="Spotify Client ID" autocomplete="off" spellcheck="false">
+      <input id="key-secret" type="password" placeholder="Client Secret" aria-label="Spotify Client Secret" autocomplete="off">
+      <button class="btn" type="submit">Save</button>
+    </form>
     <div class="lists" id="lists"></div>
     <form class="add" id="add">
-      <input id="add-name" placeholder="Name, e.g. Longlist" aria-label="Playlist name" autocomplete="off">
+      <input id="add-name" placeholder="Name (blank uses Spotify's)" aria-label="Playlist name" autocomplete="off">
       <input id="add-link" placeholder="Spotify playlist link" aria-label="Spotify playlist link" autocomplete="off">
       <button class="btn" type="submit">Add a playlist</button>
       <span class="hint">New playlists stay on this computer until you make them public.</span>
@@ -40,10 +51,9 @@
   </section>
 
   <section>
-    <h2>Plays</h2>
+    <h2>My plays</h2>
     <div class="plays">
       <div class="panel">
-        <h3>My plays</h3>
         <p class="hint" id="plays-state"></p>
         <label class="drop small" id="hist-drop">
           <input type="file" id="hist-file" accept=".zip,.json" multiple hidden>
@@ -51,22 +61,12 @@
         </label>
         <p class="hint">Only the number of plays per track is published. The history itself isn't kept.</p>
       </div>
-      <div class="panel">
-        <h3>Last.fm and covers</h3>
-        <p class="hint" id="lookup-state"></p>
-        <button class="btn" id="lookup" type="button">Look up now</button>
-        <form id="key-form" class="key-form">
-          <input id="key" type="password" aria-label="Last.fm API key" placeholder="Last.fm API key" autocomplete="off">
-          <button class="btn" type="submit">Save key</button>
-        </form>
-        <p class="hint">Optional. Last.fm only gives <a href="https://www.last.fm/api/account/create" target="_blank" rel="noopener">API keys</a> to paying (Pro) members. Covers don't need one. A key stays on this computer.</p>
-      </div>
     </div>
   </section>
 
   <section>
     <h2>Tracks</h2>
-    <p class="hint">Genres are filled in from your album rankings where the artist or album matches, then from Spotify or Last.fm. Type over any that are wrong. Your edits stick through later imports.</p>
+    <p class="hint">Genres are filled in from your album rankings where the artist or album matches, then from Spotify. Type over any that are wrong. Your edits stick through later imports.</p>
     <div class="tools">
       <select id="which" aria-label="Playlist"></select>
       <select id="need" aria-label="Show">

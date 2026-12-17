@@ -5,8 +5,9 @@
   const h = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
   const btn = (text, cls, fn) => { const b = h("button", "btn" + (cls ? " " + cls : ""), text); b.type = "button"; b.onclick = fn; return b; };
   const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
-  const SRC = { album: "from your album list", artist: "from this artist's album", spotify: "from Spotify", lastfm: "from Last.fm", me: "yours" };
+  const SRC = { album: "from your album list", artist: "from this artist's album", spotify: "from Spotify", me: "yours" };
   let ST = null, busy = false, editing = null;
+  const syncing = new Set();
   const reviews = new Map();  // playlist key -> what the dropped file would change
 
   async function api(path, body, headers = {}) {
@@ -34,24 +35,17 @@
     const box = h("div", "panel");
     const head = h("div", "p-head");
     head.append(h("h3", null, l.name), h("span", "tag", l.public ? "Public" : "Only on this computer"));
-    const meta = h("p", "p-meta", l.updated ? `${plural(l.ids.length, "track")} · last saved ${l.updated} · ` : "Nothing imported yet · ");
+    const meta = h("p", "p-meta", l.updated ? `${plural(l.ids.length, "track")} · last saved ${l.updated} · ` : "Not synced yet · ");
     const a = h("a", null, "Open in Spotify"); a.href = `https://open.spotify.com/playlist/${l.spotify_id}`; a.target = "_blank"; a.rel = "noopener";
     meta.append(a);
     box.append(head, meta);
     if (reviews.has(l.key)) box.append(reviewBox(l, reviews.get(l.key)));
     else {
-      const d = h("label", "drop small"), inp = h("input"); inp.type = "file"; inp.accept = ".csv,text/csv"; inp.hidden = true;
-      d.append(inp, h("span", null, `Drop the Exportify file for “${l.name}” here, or click to choose`));
-      dropZone(d, inp, act(async ([f]) => { reviews.set(l.key, await api(`/api/import?list=${encodeURIComponent(l.key)}`, f)); renderLists(); }));
-      box.append(d);
-      if (l.ids.length) {
-        const t = h("input"); t.placeholder = "Only the order changed? Paste track links copied from Spotify"; t.style.width = "100%"; t.setAttribute("aria-label", `Paste track links for ${l.name}`);
-        t.addEventListener("paste", act(async (e) => {
-          e.preventDefault();
-          reviews.set(l.key, await api(`/api/links?list=${encodeURIComponent(l.key)}`, e.clipboardData.getData("text/plain"))); renderLists();
-        }));
-        box.append(t);
+      if (ST.hasKey) {
+        const b = btn(syncing.has(l.key) ? "Syncing…" : "Sync from Spotify", "", act(() => syncList(l)));
+        b.disabled = syncing.has(l.key); box.append(b);
       }
+      box.append(byFile(l));
     }
     const set = h("div", "settings");
     const num = (label, field, title) => {
@@ -71,6 +65,30 @@
     box.append(set);
     return box;
   }
+  async function syncList(l) {
+    syncing.add(l.key); renderLists();
+    try { reviews.set(l.key, await api(`/api/sync?list=${encodeURIComponent(l.key)}`, "")); }
+    catch (e) { throw new Error(`${l.name}: ${e.message}`); }
+    finally { syncing.delete(l.key); renderLists(); }
+  }
+  // the fallback: an Exportify file, or pasted links when only the order changed
+  function byFile(l) {
+    const box = h("details", "by-file"); box.open = !ST.hasKey;
+    const p = h("p", "hint", "Export the playlist to CSV at "), a = h("a", null, "exportify.app"); a.href = "https://exportify.app/"; a.target = "_blank"; a.rel = "noopener"; p.append(a, document.createTextNode("."));
+    const d = h("label", "drop small"), inp = h("input"); inp.type = "file"; inp.accept = ".csv,text/csv"; inp.hidden = true;
+    d.append(inp, h("span", null, `Drop the Exportify file for “${l.name}” here, or click to choose`));
+    dropZone(d, inp, act(async ([f]) => { reviews.set(l.key, await api(`/api/import?list=${encodeURIComponent(l.key)}`, f)); renderLists(); }));
+    box.append(h("summary", null, "Use a file instead"), p, d);
+    if (l.ids.length) {
+      const t = h("input"); t.placeholder = "Only the order changed? Paste track links copied from Spotify"; t.style.width = "100%"; t.setAttribute("aria-label", `Paste track links for ${l.name}`);
+      t.addEventListener("paste", act(async (e) => {
+        e.preventDefault();
+        reviews.set(l.key, await api(`/api/links?list=${encodeURIComponent(l.key)}`, e.clipboardData.getData("text/plain"))); renderLists();
+      }));
+      box.append(t);
+    }
+    return box;
+  }
   function reviewBox(l, r) {
     const b = h("div", "review");
     b.append(h("p", null, r.first ? `${plural(r.count, "track")}, starting with ${r.top.join(", ")}.`
@@ -81,21 +99,30 @@
       const d = h("details"), ul = h("ul"); d.append(h("summary", null, `${t} (${xs.length})`), ul); xs.forEach((x) => ul.append(h("li", null, x))); b.append(d);
     });
     const acts = h("div", "acts");
-    acts.append(btn("Save", "primary", act(async () => { const s = await api("/api/commit", { list: l.key }); reviews.delete(l.key); apply(s); status("Saved"); lookUp(s.todo); })),
+    acts.append(btn("Save", "primary", act(async () => { const s = await api("/api/commit", { list: l.key }); reviews.delete(l.key); apply(s); status("Saved"); findCovers(s.todo); })),
       btn("Cancel", "", act(async () => { await api("/api/cancel", { list: l.key }); reviews.delete(l.key); renderLists(); })));
     b.append(acts);
     return b;
   }
-  const renderLists = () => $("lists").replaceChildren(...ST.lists.map(listCard));
+  let editKey = false;
+  function renderLists() {
+    $("sync-bar").hidden = !ST.hasKey; $("key-form").hidden = ST.hasKey && !editKey;
+    $("sync-all").disabled = syncing.size > 0;
+    $("lists").replaceChildren(...ST.lists.map(listCard));
+  }
+  $("sync-all").onclick = act(async () => { for (const l of ST.lists) await syncList(l); });
+  $("key-change").onclick = () => { editKey = !editKey; renderLists(); };
+  $("key-form").addEventListener("submit", (e) => { e.preventDefault(); act(async () => {
+    const s = await api("/api/spotify-key", { id: $("key-id").value, secret: $("key-secret").value });
+    $("key-form").reset(); editKey = false; apply(s); status("Spotify connected");
+  })(); });
   $("add").addEventListener("submit", (e) => { e.preventDefault(); act(async () => {
     apply(await api("/api/add-list", { name: $("add-name").value, link: $("add-link").value })); $("add").reset();
   })(); });
 
-  // ---------- plays and lookups ----------
+  // ---------- my plays ----------
   function renderPlays() {
-    $("plays-state").textContent = ST.playsAsof ? `Counted through ${ST.playsAsof}. New tracks are counted from the same history when you import them.` : "No listening history yet.";
-    if (!busy) $("lookup-state").textContent = ST.todo.length ? `${plural(ST.todo.length, "track")} to look up.` : ST.hasKey ? "Everything is looked up. Run it again any time to refresh Last.fm's numbers." : "No Last.fm key saved, so this only finds missing covers.";
-    $("key").placeholder = ST.hasKey ? "Key saved. Paste a new one to replace it" : "Last.fm API key";
+    $("plays-state").textContent = ST.playsAsof ? `Counted through ${ST.playsAsof}. New tracks are counted from the same history when you add them.` : "No listening history yet.";
   }
   dropZone($("hist-drop"), $("hist-file"), act(async (files) => {
     $("plays-state").textContent = "Counting…";
@@ -106,25 +133,21 @@
     await refresh();
     $("plays-state").textContent = `Counted ${r.streams.toLocaleString()} plays through ${r.asof}. Found plays for ${r.matched} of ${r.tracks} tracks.`;
   }));
-  $("key-form").addEventListener("submit", (e) => { e.preventDefault(); act(async () => { const s = await api("/api/lastfm-key", { key: $("key").value }); $("key").value = ""; apply(s); lookUp(s.todo); })(); });
-  $("lookup").onclick = act(async () => lookUp(await api("/api/lookup-todo", {})));
-  async function lookUp(ids) {
+
+  // covers an import didn't include, looked up quietly after saving
+  async function findCovers(ids) {
     if (busy || !ids.length) return;
-    busy = true; $("lookup").disabled = true;
-    let off = 0, missed = 0, problem = "";
-    try {
-      for (let i = 0; i < ids.length; i++) {
-        $("lookup-state").textContent = `Looking up ${i + 1} of ${ids.length}…`;
-        const r = await api("/api/lookup", { id: ids[i] });
-        if (ST.tracks[ids[i]]) ST.tracks[ids[i]] = r.track;
-        if (r.note === "Not on Last.fm.") missed++;
-        off = r.offline ? off + 1 : 0;
-        if (off >= 3) { problem = "Couldn't reach the lookup sites. Try again later."; break; }
-      }
-    } catch (e) { problem = e.message; }
-    busy = false; $("lookup").disabled = false;
+    busy = true;
+    let off = 0;
+    for (let i = 0; i < ids.length && off < 3; i++) {
+      status(`Looking for missing covers, ${i + 1} of ${ids.length}…`);
+      const r = await api("/api/lookup", { id: ids[i] }).catch(() => ({ offline: true }));
+      off = r.offline ? off + 1 : 0;
+    }
+    busy = false;
     await refresh();
-    $("lookup-state").textContent = problem || `Looked up ${plural(ids.length, "track")}.${missed ? ` Last.fm doesn't have ${missed} of them.` : ""}`;
+    const left = ST.todo.length;
+    status(off >= 3 ? "Saved. Couldn't reach the sites that have covers." : left ? `Saved. ${plural(left, "cover")} still missing.` : "Saved");
   }
 
   // ---------- tracks ----------
@@ -137,7 +160,7 @@
       (!need || (need === "genre" ? !t.genre : need === "art" ? !t.art_url : t.genre_src !== "me" && t.genre_src !== "album")));
     $("count").textContent = l.ids.length ? `${rows.length} of ${l.ids.length}` : "";
     $("tracks").replaceChildren(...rows.map(([pos, t]) => trackRow(pos, t)));
-    if (!rows.length) $("tracks").append(h("p", "hint", l.ids.length ? "Nothing matches." : "Import this playlist to see its tracks."));
+    if (!rows.length) $("tracks").append(h("p", "hint", l.ids.length ? "Nothing matches." : "Sync this playlist to see its tracks."));
   }
   function trackRow(pos, t) {
     const r = h("div", "trk");
@@ -176,7 +199,7 @@
   });
   $("publish").onclick = act(async () => {
     const pub = ST.lists.filter((l) => l.public && l.ids.length);
-    if (!pub.length) throw new Error("Import a public playlist first.");
+    if (!pub.length) throw new Error("Sync a public playlist first.");
     if (!confirm(`Publish ${pub.map((l) => `“${l.name}” (${plural(l.ids.length, "track")})`).join(" and ")} to your public site?`)) return;
     $("publish").disabled = true; status("Publishing…");
     try {

@@ -6,21 +6,25 @@ Where things live (all under data/songs/):
     <year>/tracks.csv                one row per track that has been on a public playlist
     <year>/<list key>/<date>.csv     the playlist's order on that date (at most one per day)
     .local/                          never committed (see .gitignore): private playlists in the same
-                                     layout, the Last.fm key, and listening history totals
+                                     layout, the Spotify key, and listening history totals
 
 A playlist that isn't public keeps its order and its tracks in .local/, so nothing about it
 reaches GitHub. Making it public moves those files over.
 """
 from __future__ import annotations
 
+import base64
 import csv
 import hashlib
 import io
 import json
 import re
 import threading
+import time
 import unicodedata
+import urllib.error
 import urllib.parse
+import urllib.request
 import zipfile
 from datetime import date, datetime, timezone
 from functools import wraps
@@ -30,13 +34,12 @@ from rym import DATA, DATE_RE, TAGS, read_csv, write_csv
 
 SONGS = DATA / "songs"
 LOCAL = SONGS / ".local"
-KEY_FILE = LOCAL / "lastfm_key.txt"
+KEY_FILE = LOCAL / "spotify_key.json"
 PLAYS_FILE = LOCAL / "plays.json"
 
 LIST_COLS = ["key", "name", "spotify_id", "public", "ranked_through", "cutoff"]
 TRACK_COLS = ["track_id", "title", "artist", "artist_main", "album", "released", "genre", "genre_src", "length_ms",
-              "explicit", "label", "isrc", "added", "popularity", "art_url", "my_plays", "my_plays_asof",
-              "lastfm_listeners", "lastfm_plays", "lastfm_asof", "edited"]
+              "explicit", "label", "isrc", "added", "popularity", "art_url", "my_plays", "my_plays_asof", "edited"]
 SNAP_COLS = ["pos", "track_id", "ranked", "artist", "title"]
 EDITABLE = ("title", "artist", "album", "released", "genre", "art_url")
 MIN_PLAY_MS = 30_000  # Spotify counts a stream after 30 seconds
@@ -180,35 +183,166 @@ def parse_export(raw: bytes) -> tuple[list[dict], list[str]]:
     if missing:
         raise ValueError(f"That doesn't look like an Exportify file (no {' or '.join(missing)} column).")
 
-    out, warnings, seen, songs = [], [], {}, {}
+    out = []
     for raw_row in rows[1:]:
         get = lambda f: raw_row[col[f]].strip() if col[f] is not None and col[f] < len(raw_row) else ""  # noqa: B023,E731
-        title, artist = get("title"), get("artist")
-        if not title:
-            continue
-        m = TRACK_ID.search(get("uri"))
-        main = _main_artist(artist, get("artist_uris"), get("album_artist"))
-        # local files in a playlist have no Spotify ID
-        tid = m.group(1) if m else "local-" + hashlib.sha1(f"{artist}|{title}".encode()).hexdigest()[:12]
-        if tid in seen:
-            warnings.append(f"“{title}” by {artist} is in the playlist twice. Keeping the higher spot (#{seen[tid]}).")
-            continue
-        seen[tid] = len(out) + 1
-        k = song_key(main, title)
-        if k in songs:
-            warnings.append(f"Two versions of “{title}” by {main} are in the playlist (#{songs[k]} and #{len(out) + 1}).")
-        songs.setdefault(k, len(out) + 1)
         num = lambda f: str(int(float(get(f)))) if re.fullmatch(r"\d+(\.\d+)?", get(f)) else ""  # noqa: B023,E731
+        artist, m = get("artist"), TRACK_ID.search(get("uri"))
+        if not get("title"):
+            continue
         out.append({
-            "track_id": tid, "title": title, "artist": ", ".join(p.strip() for p in artist.split(";")),
-            "artist_main": main, "album": get("album"), "released": get("released"), "length_ms": num("length_ms"),
+            "track_id": m.group(1) if m else "", "title": get("title"),
+            "artist": ", ".join(p.strip() for p in artist.split(";")),
+            "artist_main": _main_artist(artist, get("artist_uris"), get("album_artist")),
+            "album": get("album"), "released": get("released"), "length_ms": num("length_ms"),
             "explicit": "X" if get("explicit").lower() in ("true", "yes", "1") else "", "label": get("label"),
             "isrc": get("isrc").upper(), "added": get("added")[:10], "popularity": num("popularity"),
             "art_url": get("art_url"), "genres": re.split(r"[;,|]", get("genres"))[0].strip().lower(),
         })
+    return tidy(out)
+
+
+def tidy(items: list[dict]) -> tuple[list[dict], list[str]]:
+    """Drop repeats, and point out songs that are in the playlist in two versions."""
+    out, warnings, seen, songs = [], [], {}, {}
+    for it in items:
+        if not it["track_id"]:  # local files in a playlist have no Spotify ID
+            it["track_id"] = "local-" + hashlib.sha1(f"{it['artist']}|{it['title']}".encode()).hexdigest()[:12]
+        tid, pos = it["track_id"], len(out) + 1
+        if tid in seen:
+            warnings.append(f"“{it['title']}” by {it['artist']} is in the playlist twice. Keeping the higher spot (#{seen[tid]}).")
+            continue
+        seen[tid] = pos
+        k = song_key(it["artist_main"], it["title"])
+        if k in songs:
+            warnings.append(f"Two versions of “{it['title']}” by {it['artist_main']} are in the playlist (#{songs[k]} and #{pos}).")
+        songs.setdefault(k, pos)
+        out.append(it)
     if not out:
-        raise ValueError("No tracks in that file.")
+        raise ValueError("No tracks in that playlist.")
     return out, warnings
+
+
+# ---------- Spotify ----------
+def spotify_key() -> dict | None:
+    return json.loads(KEY_FILE.read_text(encoding="utf-8")) if KEY_FILE.exists() else None
+
+
+def _request(url: str, headers: dict, form: dict | None = None) -> dict:
+    data = urllib.parse.urlencode(form).encode() if form else None
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, data=data, headers=headers), timeout=20) as r:
+                return json.load(r)
+        except urllib.error.HTTPError as e:
+            wait = e.headers.get("Retry-After", "") if e.headers else ""
+            if e.code == 429 and attempt < 2 and (not wait.isdigit() or int(wait) <= 20):
+                time.sleep(int(wait or 2) + 1)
+                continue
+            raise
+    raise AssertionError("unreachable")
+
+
+class Spotify:
+    """Read-only access with the app's own key. No login, so it only sees playlists that
+    aren't set to private on Spotify."""
+    API = "https://api.spotify.com/v1"
+
+    def __init__(self, key: dict | None = None):
+        key = key or spotify_key()
+        if not key:
+            raise ValueError("Add your Spotify key first.")
+        auth = base64.b64encode(f"{key['id']}:{key['secret']}".encode()).decode()
+        try:
+            res = _request("https://accounts.spotify.com/api/token", {"Authorization": f"Basic {auth}"}, {"grant_type": "client_credentials"})
+        except urllib.error.HTTPError as e:
+            if e.code in (400, 401):
+                raise ValueError("Spotify didn't accept that Client ID and Secret.") from None
+            raise ValueError(f"Spotify's sign-in had a problem ({e.code}). Try again in a minute.") from None
+        except OSError:
+            raise ValueError("Couldn't reach Spotify. Check your connection and try again.") from None
+        self.head = {"Authorization": f"Bearer {res['access_token']}"}
+
+    def get(self, path: str) -> dict:
+        try:
+            return _request(self.API + path, self.head)
+        except urllib.error.HTTPError as e:
+            if e.code == 404:
+                raise ValueError("Spotify can't find that playlist. If it's set to private on Spotify, this key can't see it.") from None
+            if e.code == 429:
+                raise ValueError("Spotify is limiting requests right now. Try again later.") from None
+            try:
+                msg = json.loads(e.read())["error"]["message"]
+            except Exception:
+                msg = "no reason given"
+            raise ValueError(f"Spotify refused ({e.code}: {msg}). You can still use an Exportify file.") from None
+        except OSError:
+            raise ValueError("Couldn't reach Spotify. Check your connection and try again.") from None
+
+    def optional(self, kind: str, ids: list[str], size: int) -> dict[str, dict]:
+        """Extra details that Spotify doesn't promise to every key. Goes without if refused."""
+        out = {}
+        for i in range(0, len(ids), size):
+            try:
+                res = self.get(f"/{kind}?ids={','.join(ids[i:i + size])}")
+            except ValueError:
+                break
+            out.update({x["id"]: x for x in res.get(kind) or [] if x})
+        return out
+
+    def playlist_name(self, pid: str) -> str:
+        return self.get(f"/playlists/{pid}?fields=name").get("name", "")
+
+    def playlist(self, pid: str) -> tuple[list[dict], list[str]]:
+        rows, total = [], 1
+        while len(rows) < total:
+            page = self.get(f"/playlists/{pid}/items?limit=100&offset={len(rows)}")
+            total = page.get("total") or 0
+            if not page.get("items"):
+                break
+            rows += page["items"]
+        if len(rows) < total:
+            raise ValueError(f"Spotify sent only {len(rows)} of {total} tracks. Nothing was changed. Try again.")
+        tracks, skipped = [], 0
+        for r in rows:
+            t = r.get("item") or r.get("track")
+            if not t or not t.get("name") or t.get("type", "track") != "track":
+                skipped += 1  # podcast episodes, and tracks Spotify has taken down
+                continue
+            tracks.append((r, t))
+        uniq = lambda xs: list(dict.fromkeys(x for x in xs if x))  # noqa: E731
+        artists = self.optional("artists", uniq(t["artists"][0].get("id") for _, t in tracks if t.get("artists")), 50)
+        albums = self.optional("albums", uniq((t.get("album") or {}).get("id") for _, t in tracks), 20)
+        items, warnings = tidy([self._item(r, t, artists, albums) for r, t in tracks])
+        if skipped:
+            warnings.append(f"Skipped {skipped} playlist {'entry' if skipped == 1 else 'entries'} with no track details (podcasts, or songs Spotify has taken down).")
+        return items, warnings
+
+    @staticmethod
+    def _item(row: dict, t: dict, artists: dict, albums: dict) -> dict:
+        names = [a["name"] for a in t.get("artists") or [] if a.get("name")]
+        album = t.get("album") or {}
+        images = sorted((i for i in album.get("images") or [] if i.get("url")), key=lambda i: abs((i.get("width") or 640) - 300))
+        first = ((t.get("artists") or [{}])[0]).get("id")
+        num = lambda v: "" if v is None else str(v)  # noqa: E731
+        return {
+            "track_id": "" if row.get("is_local") or not t.get("id") else t["id"], "title": t["name"], "artist": ", ".join(names),
+            "artist_main": names[0] if names else "", "album": album.get("name") or "", "released": album.get("release_date") or "",
+            "length_ms": num(t.get("duration_ms")), "explicit": "X" if t.get("explicit") else "",
+            "label": albums.get(album.get("id"), {}).get("label") or "", "isrc": ((t.get("external_ids") or {}).get("isrc") or "").upper(),
+            "added": (row.get("added_at") or "")[:10], "popularity": num(t.get("popularity")),
+            "art_url": images[0]["url"] if images else "",
+            "genres": ((artists.get(first) or {}).get("genres") or [""])[0].lower(),
+        }
+
+
+def save_spotify_key(cid: str, secret: str) -> None:
+    key = {"id": cid.strip(), "secret": secret.strip()}
+    if not key["id"] or not key["secret"]:
+        raise ValueError("Paste both the Client ID and the Client Secret.")
+    Spotify(key)  # only keep it if Spotify accepts it
+    LOCAL.mkdir(parents=True, exist_ok=True)
+    KEY_FILE.write_text(json.dumps(key), encoding="utf-8")
 
 
 def parse_links(text: str, tracks: dict[str, dict]) -> tuple[list[dict], list[str]]:
@@ -219,7 +353,7 @@ def parse_links(text: str, tracks: dict[str, dict]) -> tuple[list[dict], list[st
         raise ValueError("No Spotify track links in there. In the Spotify desktop app, click a track, press Ctrl+A, then Ctrl+C.")
     unknown = [i for i in ids if i not in tracks]
     if unknown:
-        raise ValueError(f"{len(unknown)} of those {len(ids)} tracks are new, and links don't include names. Use an Exportify file this time.")
+        raise ValueError(f"{len(unknown)} of those {len(ids)} tracks are new, and links don't include names. Sync from Spotify or use an Exportify file this time.")
     return [{"track_id": i} for i in ids], []
 
 
@@ -343,11 +477,13 @@ def add_list(year: int, name: str, link: str, public: bool = False, ranked_throu
     m = re.search(r"playlist[/:]([A-Za-z0-9]{22})", link or "")
     if not m:
         raise ValueError("Paste the playlist's Spotify link (Share, then Copy link to playlist).")
-    if not name.strip():
-        raise ValueError("Give the playlist a name.")
     lists = load_lists(year)
     if any(x["spotify_id"] == m.group(1) for x in lists):
         raise ValueError("That playlist is already here.")
+    if not name.strip():
+        name = Spotify().playlist_name(m.group(1)) if spotify_key() else ""
+    if not name.strip():
+        raise ValueError("Give the playlist a name.")
     stem = re.sub(r"[^a-z0-9]+", "-", norm(name)).strip("-") or "list"
     key = next(k for k in (stem, *(f"{stem}-{i}" for i in range(2, 99))) if k not in {x["key"] for x in lists})
     lst = {"key": key, "name": name.strip(), "spotify_id": m.group(1), "public": public,
@@ -448,41 +584,20 @@ def import_history(year: int, rows: list[dict]) -> dict:
             "matched": sum(t["my_plays"] not in ("", "0") for t in tracks.values())}
 
 
-# ---------- lookups (covers, Last.fm) ----------
-def lastfm_key() -> str:
-    return KEY_FILE.read_text(encoding="utf-8").strip() if KEY_FILE.exists() else ""
+# ---------- covers the import didn't include ----------
+def missing_art(year: int) -> list[str]:
+    return [i for i, t in load_tracks(year).items() if not t["art_url"]]
 
 
-def save_lastfm_key(key: str) -> None:
-    key = key.strip()
-    if key and not re.fullmatch(r"[0-9a-f]{32}", key):
-        raise ValueError("A Last.fm API key is 32 letters and numbers. Make sure it's the API key, not the shared secret.")
-    LOCAL.mkdir(parents=True, exist_ok=True)
-    KEY_FILE.write_text(key, encoding="utf-8")
-
-
-def lookup_todo(year: int, refresh: bool = False) -> list[str]:
-    key, today = lastfm_key(), date.today().isoformat()
-    return [i for i, t in load_tracks(year).items()
-            if not t["art_url"] or (key and (not t["lastfm_asof"] or refresh and t["lastfm_asof"] != today))]
-
-
-def look_up(year: int, tid: str, get_json) -> dict:
-    """Fill in one track's missing cover and Last.fm numbers. `get_json(url, pause)` returns None on failure."""
-    t = load_tracks(year)[tid]
-    before, note = dict(t), ""
-    if not t["art_url"]:
-        t["art_url"] = find_art(t, get_json) or ""
-    if lastfm_key():
-        note = lastfm(t, get_json)
-    with _lock:  # the lookup took a while, so only touch what it found
+def look_up_art(year: int, tid: str, get_json) -> dict:
+    """`get_json(url, pause)` returns None on failure."""
+    art = find_art(load_tracks(year)[tid], get_json)
+    with _lock:  # the lookup took a while, so start from what's saved now
         tracks = load_tracks(year)
-        now = tracks[tid]
-        for f in TRACK_COLS:
-            if t[f] != before[f] and now[f] == before[f]:
-                now[f] = t[f]
-        save_tracks(year, tracks, load_lists(year))
-    return {"track": now, "note": note}
+        if art and not tracks[tid]["art_url"]:
+            tracks[tid]["art_url"] = art
+            save_tracks(year, tracks, load_lists(year))
+    return tracks[tid]
 
 
 def find_art(t: dict, get_json) -> str | None:
@@ -497,31 +612,6 @@ def find_art(t: dict, get_json) -> str | None:
         if art and "/images/cover//" not in art:
             return art
     return None
-
-
-def lastfm(t: dict, get_json) -> str:
-    q = {"method": "track.getInfo", "api_key": lastfm_key(), "artist": t["artist_main"],
-         "track": re.sub(r"\s*[\(\[](?:feat|ft|with)\b[^\)\]]*[\)\]]", "", t["title"], flags=re.I),
-         "autocorrect": 1, "format": "json"}
-    res = get_json("https://ws.audioscrobbler.com/2.0/?" + urllib.parse.urlencode(q), 0.25)
-    if res is None:
-        return "Couldn't reach Last.fm."
-    if res.get("error") in (10, 26):
-        raise ValueError("Last.fm didn't accept that API key.")
-    t["lastfm_asof"] = date.today().isoformat()
-    tr = res.get("track")
-    if not tr:
-        t["lastfm_listeners"] = t["lastfm_plays"] = ""
-        return "Not on Last.fm."
-    t["lastfm_listeners"], t["lastfm_plays"] = str(tr.get("listeners") or ""), str(tr.get("playcount") or "")
-    tags = (tr.get("toptags") or {}).get("tag") or []
-    if isinstance(tags, dict):
-        tags = [tags]
-    skip = {norm(t["artist_main"]), norm(t["title"]), "seen live", "favorites", "favourites", "awesome", "love"}
-    tag = next((x["name"].lower() for x in tags if x.get("name") and norm(x["name"]) not in skip and not re.search(r"\d{4}", x["name"])), "")
-    if tag and not t["genre"]:
-        t["genre"], t["genre_src"] = tag, "lastfm"
-    return ""
 
 
 # ---------- the page's data file ----------
@@ -563,12 +653,11 @@ def build_year(year: int) -> dict | None:
         t = tracks[i]
         row = {"title": t["title"], "artist": t["artist"], "album": t["album"], "released": t["released"], "genre": t["genre"],
                "length": num(t["length_ms"]), "explicit": bool(t["explicit"]), "label": t["label"], "added": t["added"],
-               "pop": num(t["popularity"]), "art": t["art_url"], "my": num(t["my_plays"]),
-               "fmL": num(t["lastfm_listeners"]), "fmP": num(t["lastfm_plays"])}
-        out_tracks[i] = {k: v for k, v in row.items() if v not in ("", None, False)}
+               "pop": num(t["popularity"]), "art": t["art_url"], "my": num(t["my_plays"])}
+        out_tracks[i] = {k: v for k, v in row.items() if v is not None and v is not False and v != ""}  # keep zeros
     asof = lambda f: max((t[f] for i, t in tracks.items() if i in used and t[f]), default=None)  # noqa: E731
     return {"year": year, "built": datetime.now(timezone.utc).isoformat(timespec="seconds"), "lists": out_lists,
-            "tracks": out_tracks, "myPlaysAsof": asof("my_plays_asof"), "lastfmAsof": asof("lastfm_asof")}
+            "tracks": out_tracks, "myPlaysAsof": asof("my_plays_asof")}
 
 
 def build(out: Path) -> list[int]:

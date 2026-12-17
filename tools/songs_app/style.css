@@ -26,8 +26,14 @@ input:not([type=checkbox]), select { border: 1px solid var(--line); background: 
 .add input { flex: 1 1 200px; max-width: 320px; }
 .add .hint { margin: 0; }
 .plays { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; margin-top: 10px; }
-.key-form { display: flex; gap: 8px; margin: 10px 0; }
-.key-form input { flex: 1; min-width: 0; }
+.sync-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 8px 0 14px; }
+.sync-bar .hint { margin: 0; }
+.sync-bar .linkbtn { font-size: 13px; color: var(--ink-2); margin-left: auto; }
+.key-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0 14px; }
+.key-form > div { flex: 1 1 100%; }
+.key-form input { flex: 1 1 220px; min-width: 0; }
+.by-file { margin-top: 10px; }
+.by-file summary { cursor: pointer; font-size: 13px; color: var(--ink-2); }
 
 .tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
 .trk { display: grid; grid-template-columns: 34px 40px minmax(0, 1.4fr) minmax(0, 1fr) 210px auto; gap: 12px; align-items: center; padding: 6px; border-bottom: 1px solid var(--line); }

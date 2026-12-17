@@ -53,20 +53,20 @@ python tools/songs.py
 
 This pulls the latest from GitHub and opens http://localhost:8778. Then:
 
-1. **Export the playlist** to CSV with [exportify.app](https://exportify.app/) or [exportify.net](https://exportify.net/) (either format works) and drop the file on its playlist. The app shows what was added and cut before saving. If only the order changed, copy the tracks in the Spotify desktop app (Ctrl+A, Ctrl+C) and paste them instead.
+1. **Sync from Spotify.** The first time, paste your Spotify app's Client ID and Secret (saved only on your computer). The app shows what was added and cut before saving. It can read any playlist that isn't set to private on Spotify. If the key ever stops working, export the playlist to CSV with [exportify.app](https://exportify.app/) or [exportify.net](https://exportify.net/) and drop the file in instead.
 2. **Set "Ranked through #"** to how far down the list is really in order. Tracks below that show without a number.
-3. **Fix genres.** They're filled in from `data/tags.csv` by album or artist, then from Spotify or Last.fm. Edited fields survive later imports.
-4. **Plays (optional).** Drop in Spotify's extended streaming history for my play counts, and save a Last.fm API key for Last.fm's numbers (keys need a paid Last.fm Pro subscription).
+3. **Fix genres.** They're filled in from `data/tags.csv` by album or artist, then from Spotify. Edited fields survive later imports.
+4. **My plays (optional).** Drop in Spotify's extended streaming history for my play counts.
 5. **Preview**, then **Publish**.
 
-Each import saves the order as that day's snapshot, which is what moves, adds and cuts are worked out from. A single and its album version count as the same song.
+Each sync saves the order as that day's snapshot, which is what moves, adds and cuts are worked out from. A single and its album version count as the same song.
 
 | File | Columns |
 |---|---|
 | `data/songs/<year>/lists.csv` | `key, name, spotify_id, public, ranked_through, cutoff` |
 | `data/songs/<year>/tracks.csv` | One row per track. `edited` lists the fields changed by hand |
 | `data/songs/<year>/<list>/<date>.csv` | `pos, track_id, ranked, artist, title` |
-| `data/songs/.local/` | Never committed: private playlists, the Last.fm key, play totals |
+| `data/songs/.local/` | Never committed: private playlists, the Spotify key, play totals |
 
 ## Data files
 

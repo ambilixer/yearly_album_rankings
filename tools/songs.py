@@ -4,9 +4,9 @@
     python tools/songs.py 2026
 
 It pulls the latest from GitHub (fast-forward only), then opens http://localhost:8778 in your
-browser. Export your Spotify playlists with Exportify, drop the files in, fix genres, preview,
-publish. Private playlists, your Last.fm key and your listening history never leave this
-computer: they're in data/songs/.local/, which git ignores.
+browser. Sync your playlists from Spotify, fix genres, preview, publish. Private playlists, your
+Spotify key and your listening history totals never reach GitHub: they're in data/songs/.local/,
+which git ignores.
 """
 from __future__ import annotations
 
@@ -56,8 +56,8 @@ class Handler(rank.Handler):
         genres = {*by_album.values(), *by_artist.values(), *(t["genre"] for t in tracks.values())} - {""}
         plays = sc.load_plays()
         return {"year": self.year, "sync": Handler.sync, "lists": lists, "tracks": {i: tracks[i] for i in shown},
-                "genres": sorted(genres, key=str.lower), "hasKey": bool(sc.lastfm_key()),
-                "todo": [i for i in sc.lookup_todo(self.year) if i in shown], "playsAsof": plays and plays["asof"]}
+                "genres": sorted(genres, key=str.lower), "hasKey": bool(sc.spotify_key()),
+                "todo": [i for i in sc.missing_art(self.year) if i in shown], "playsAsof": plays and plays["asof"]}
 
     def do_GET(self):
         if not self.local_request():
@@ -82,10 +82,15 @@ class Handler(rank.Handler):
         p, y = url.path, self.year
         raw = self.rfile.read(int(self.headers.get("Content-Length") or 0))
         try:
-            if p in ("/api/import", "/api/links"):
+            if p in ("/api/import", "/api/links", "/api/sync"):
                 key = parse_qs(url.query)["list"][0]
                 lst = next(x for x in sc.load_lists(y) if x["key"] == key)
-                items, warnings = sc.parse_export(raw) if p == "/api/import" else sc.parse_links(raw.decode("utf-8"), sc.load_tracks(y))
+                if p == "/api/sync":
+                    items, warnings = sc.Spotify().playlist(lst["spotify_id"])
+                elif p == "/api/import":
+                    items, warnings = sc.parse_export(raw)
+                else:
+                    items, warnings = sc.parse_links(raw.decode("utf-8"), sc.load_tracks(y))
                 self.pending[key] = items
                 return self.json(sc.review(y, lst, items, warnings))
             if p == "/api/history":
@@ -105,15 +110,13 @@ class Handler(rank.Handler):
                 return self.json(self.state())
             if p == "/api/track":
                 return self.json(sc.edit_track(y, body["id"], body["changes"]))
-            if p == "/api/lastfm-key":
-                sc.save_lastfm_key(body["key"])
+            if p == "/api/spotify-key":
+                sc.save_spotify_key(body["id"], body["secret"])
                 return self.json(self.state())
-            if p == "/api/lookup-todo":
-                return self.json(sc.lookup_todo(y, refresh=True))
             if p == "/api/lookup":
                 fails = enrich.NET_FAILS
-                res = sc.look_up(y, body["id"], enrich.get_json)
-                return self.json({**res, "offline": enrich.NET_FAILS > fails})
+                t = sc.look_up_art(y, body["id"], enrich.get_json)
+                return self.json({"track": t, "offline": enrich.NET_FAILS > fails})
             if p == "/api/history-done":
                 rows, Handler.history = Handler.history, []
                 return self.json(sc.import_history(y, rows))
